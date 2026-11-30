@@ -21,6 +21,7 @@ from typing import Any, Callable, TYPE_CHECKING
 
 from falcon._typing import RangeSetHeader
 from falcon.util import uri
+from falcon.util.misc import _has_control_chars
 from falcon.util.misc import secure_filename
 
 if TYPE_CHECKING:
@@ -96,10 +97,16 @@ def _format_content_disposition(
 ) -> str:
     """Format a Content-Disposition header given a filename."""
 
+    if _has_control_chars(value):
+        raise ValueError('filename may not contain control characters')
+
     # NOTE(vytas): RFC 6266, Appendix D.
     #   Include a "filename" parameter when US-ASCII ([US-ASCII]) is
     #   sufficiently expressive.
     if value.isascii():
+        # NOTE(vytas): The filename parameter is a quoted-string, so any
+        #   embedded backslashes and double quotes must be escaped.
+        value = value.replace('\\', '\\\\').replace('"', '\\"')
         return '%s; filename="%s"' % (disposition_type, value)
 
     # NOTE(vytas): RFC 6266, Appendix D.
@@ -118,6 +125,15 @@ def _format_content_disposition(
         secure_filename(value),
         uri.encode_value(value),
     )
+
+
+def _validate_header_items(items: Iterable[tuple[str | bytes, str | bytes]]) -> None:
+    """Ensure header names and values contain no ASCII control characters."""
+    for name, value in items:
+        if _has_control_chars(name) or _has_control_chars(value):
+            raise ValueError(
+                'Header names and values may not contain control characters'
+            )
 
 
 def _format_etag_header(value: str) -> str:

@@ -194,7 +194,11 @@ class BodyPart:
 
     @property
     def filename(self) -> str | None:
-        """File name if the body part is an attached file, and ``None`` otherwise."""
+        """File name if the body part is an attached file, and ``None`` otherwise.
+
+        Raises:
+            MultipartParseError: The filename contains a control character.
+        """
         if self._filename is _UNSET:
             if self._content_disposition is None:
                 value = self._headers.get(b'content-disposition', b'')
@@ -208,13 +212,20 @@ class BodyPart:
             if match:
                 charset, filename_raw = match.groups()
                 try:
-                    self._filename = unquote_to_bytes(filename_raw).decode(charset)
+                    filename = unquote_to_bytes(filename_raw).decode(charset)
                 except (ValueError, LookupError) as err:
                     raise MultipartParseError(
                         description='invalid text or charset: {}'.format(charset)
                     ) from err
             else:
-                self._filename = params.get('filename')
+                filename = params.get('filename')
+
+            if filename is not None and misc._has_control_chars(filename):
+                raise MultipartParseError(
+                    description='filename may not contain control characters'
+                )
+
+            self._filename = filename
 
         return self._filename
 

@@ -44,6 +44,7 @@ from falcon.response_helpers import _format_header_value_list
 from falcon.response_helpers import _format_range
 from falcon.response_helpers import _header_property
 from falcon.response_helpers import _is_ascii_encodable
+from falcon.response_helpers import _validate_header_items
 from falcon.typing import Headers
 from falcon.typing import ReadableIO
 from falcon.util import dt_to_http
@@ -1162,6 +1163,8 @@ class Response:
         recommendations, non-ASCII filenames will be encoded using the
         ``filename*`` directive, whereas ``filename`` will contain the US
         ASCII fallback.
+
+        The filename may not contain control characters.
         """,
         functools.partial(_format_content_disposition, disposition_type='attachment'),
     )
@@ -1175,6 +1178,8 @@ class Response:
     recommendations, non-ASCII filenames will be encoded using the
     ``filename*`` directive, whereas ``filename`` will contain the US
     ASCII fallback.
+
+    The filename may not contain control characters.
     """
 
     viewable_as: str | None = _header_property(
@@ -1190,6 +1195,8 @@ class Response:
         ``filename*`` directive, whereas ``filename`` will contain the US
         ASCII fallback.
 
+        The filename may not contain control characters.
+
         .. versionadded:: 3.1
         """,
         functools.partial(_format_content_disposition, disposition_type='inline'),
@@ -1204,6 +1211,8 @@ class Response:
     recommendations, non-ASCII filenames will be encoded using the
     ``filename*`` directive, whereas ``filename`` will contain the US
     ASCII fallback.
+
+    The filename may not contain control characters.
 
     .. versionadded:: 3.1
     """
@@ -1400,6 +1409,8 @@ class Response:
             # Even without the .split("\\r\\n"), the below
             # is still ~17% faster, so don't use .output()
             items += [('set-cookie', c.OutputString()) for c in self._cookies.values()]
+
+        _validate_header_items(items)
         return items
 
 

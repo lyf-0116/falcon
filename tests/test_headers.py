@@ -604,6 +604,12 @@ class TestHeaders:
                 "filename*=UTF-8''%C2%BD%2C%C2%B2%E2%81%84%E2%82%82.txt",
             ),
             ('[foo] @ bar.txt', 'attachment; filename="[foo] @ bar.txt"'),
+            ('say "hello".txt', r'attachment; filename="say \"hello\".txt"'),
+            ('back\\slash.txt', r'attachment; filename="back\\slash.txt"'),
+            (
+                'say "hello"\\again.txt',
+                r'attachment; filename="say \"hello\"\\again.txt"',
+            ),
             (
                 '[fòó]@bàr,bäz.txt',
                 'attachment; filename=_fo_o___ba_r_ba_z.txt; '
@@ -638,6 +644,44 @@ class TestHeaders:
 
         assert resp.status_code == 200
         assert resp.headers['Content-Disposition'] == expected
+
+    @pytest.mark.parametrize('attribute', ['downloadable_as', 'viewable_as'])
+    @pytest.mark.parametrize(
+        'filename',
+        [
+            'bad\r\nSet-Cookie: sid=evil.txt',
+            'bad\nname.txt',
+            'bad\x00name.txt',
+            'bad\x7fname.txt',
+            'bad\x85name.txt',
+        ],
+    )
+    def test_content_disposition_rejects_control_characters(self, attribute, filename):
+        resp = falcon.Response()
+
+        with pytest.raises(ValueError, match='control characters'):
+            setattr(resp, attribute, filename)
+
+        assert getattr(resp, attribute) is None
+
+    @pytest.mark.parametrize(
+        'name,value',
+        [
+            ('X-Test', 'normal\r\nSet-Cookie: sid=evil'),
+            ('X-Test\r\nSet-Cookie', 'normal'),
+        ],
+    )
+    def test_header_control_characters_rejected_on_output(
+        self, asgi, util, name, value
+    ):
+        resp = util.create_resp(asgi)
+        resp.set_header(name, value)
+
+        with pytest.raises(ValueError, match='control characters'):
+            if asgi:
+                resp._asgi_headers()
+            else:
+                resp._wsgi_headers()
 
     def test_request_latin1_headers(self, client):
         client.app.add_route('/headers', HeadersDebugResource())
@@ -711,6 +755,11 @@ class TestHeaders:
             #   bubbling up a ValueError to the app server?
             with pytest.raises(ValueError):
                 client.simulate_request(method, '/')
+        elif method == 'PATCH':
+            # NOTE(vytas): Falcon validates control characters in response
+            #   header names and values before handing them to the server.
+            with pytest.raises(ValueError, match='control characters'):
+                client.simulate_request(method, '/')
         elif method == 'PUT':
             # NOTE(vytas): Latin-1 header values are allowed.
             resp = client.simulate_request(method, '/')
@@ -729,7 +778,7 @@ class TestHeaders:
                 #   in a production deployment.
                 error_type = AssertionError
 
-            pattern = 'Bad header name' if method == 'POST' else 'Bad header value'
+            pattern = 'Bad header name'
 
             with pytest.raises(error_type, match=pattern):
                 client.simulate_request(method, '/')

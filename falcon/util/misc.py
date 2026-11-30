@@ -65,6 +65,9 @@ __all__ = (
 
 _DEFAULT_HTTP_REASON = 'Unknown'
 
+_CONTROL_CHARS = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+_CONTROL_CHARS_BYTES = re.compile(rb'[\x00-\x1f\x7f-\x9f]')
+
 _UNSAFE_CHARS = re.compile(r'[^a-zA-Z0-9.-]')
 _WINDOWS_RESERVED_FILENAMES = frozenset(
     {
@@ -441,6 +444,14 @@ def secure_filename(filename: str, max_length: int | None = None) -> str:
             filename = filename[:max_length]
 
     return filename
+
+
+def _has_control_chars(value: str | bytes) -> bool:
+    """Return whether the value contains an ASCII control character."""
+    if isinstance(value, bytes):
+        return _CONTROL_CHARS_BYTES.search(value) is not None
+
+    return _CONTROL_CHARS.search(value) is not None
 
 
 @_lru_cache_for_simple_logic(maxsize=64)

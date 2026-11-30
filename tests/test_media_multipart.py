@@ -786,6 +786,33 @@ def test_filename_star(client):
 
 
 @pytest.mark.parametrize(
+    'filename_param',
+    [
+        b'filename="bad\x01name.txt"',
+        b"filename*=utf-8''bad%0D%0ASet-Cookie%3A%20evil.txt",
+        b"filename*=utf-8''bad%C2%85name.txt",
+    ],
+)
+def test_filename_control_characters(client, filename_param):
+    data = (
+        b'--a0d738bcdb30449eb0d13f4b72c2897e\r\n'
+        b'Content-Disposition: form-data; name="file"; ' + filename_param + b'\r\n\r\n'
+        b'A filename with control characters.\r\n'
+        b'--a0d738bcdb30449eb0d13f4b72c2897e--\r\n'
+    )
+    content_type = 'multipart/form-data; boundary=' + 'a0d738bcdb30449eb0d13f4b72c2897e'
+
+    resp = client.simulate_post(
+        '/submit', headers={'Content-Type': content_type}, body=data
+    )
+    assert resp.status_code == 400
+    assert resp.json == {
+        'description': 'filename may not contain control characters',
+        'title': 'Malformed multipart/form-data request media',
+    }
+
+
+@pytest.mark.parametrize(
     'max_length,expected',
     [
         (None, '__Arrow.txt'),

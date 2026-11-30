@@ -28,6 +28,7 @@ from typing import (
 from falcon import response
 from falcon._typing import _UNSET
 from falcon._typing import ResponseCallbacks
+from falcon.response_helpers import _validate_header_items
 from falcon.typing import AsyncReadableIO
 from falcon.typing import SSEEmitter
 from falcon.util.misc import _encode_items_to_latin1
@@ -393,4 +394,6 @@ class Response(response.Response):
                 (b'set-cookie', c.OutputString().encode('ascii'))
                 for c in self._cookies.values()
             ]
+
+        _validate_header_items(items)
         return items
