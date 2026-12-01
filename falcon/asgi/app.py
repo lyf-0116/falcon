@@ -1435,8 +1435,13 @@ class App(falcon.app.App[_ReqT, _RespT]):
                 return False
 
             if resp is not None:
-                # NOTE(caselit): Reset body, data and media before calling the handler.
-                resp.text = resp.data = resp.media = None
+                # NOTE(caselit): Reset the response content and entity headers
+                #   before calling the handler.
+                stream = resp._reset()
+                if stream is not None:
+                    close = getattr(stream, 'close', None)
+                    if close is not None:
+                        await close()
 
             try:
                 kwargs = {}

@@ -316,6 +316,138 @@ class TestNoBodyWithStatus:
         assert res.content == b''
 
 
+def _set_stale_headers(resp):
+    resp.set_header('Content-Disposition', 'attachment; filename=secret.txt')
+    resp.set_header('Cache-Control', 'max-age=3600')
+    resp.set_header('Content-Encoding', 'gzip')
+    resp.set_header('ETag', '"stale"')
+    resp.set_header('X-Stale', 'yes')
+    resp.set_cookie('session', 'secret', secure=False)
+    resp.set_header('Access-Control-Allow-Origin', '*')
+    resp.set_header('WWW-Authenticate', 'Basic realm="test"')
+
+
+class _StaleResponseResource:
+    def __init__(self, stream):
+        self.stream = stream
+
+    def on_get(self, req, resp):
+        _set_stale_headers(resp)
+        resp.text = 'stale body'
+        resp.stream = self.stream
+
+
+class _AsyncStaleResponseResource(_StaleResponseResource):
+    async def on_get(self, req, resp):
+        super().on_get(req, resp)
+
+
+class _CloseableStream:
+    def __init__(self):
+        self.closed = False
+
+    def __iter__(self):
+        return iter(())
+
+    def close(self):
+        self.closed = True
+
+
+class _AsyncCloseableStream:
+    def __init__(self):
+        self.closed = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+    async def close(self):
+        self.closed = True
+
+
+class _NonCloseableStream:
+    def __iter__(self):
+        return iter((b'stale',))
+
+
+async def _async_non_closeable_stream():
+    yield b'stale'
+
+
+class _ErroringMiddleware:
+    def process_response(self, req, resp, resource, req_succeeded):
+        raise falcon.HTTPNotFound()
+
+
+class _AsyncErroringMiddleware:
+    async def process_response(self, req, resp, resource, req_succeeded):
+        raise falcon.HTTPNotFound()
+
+
+class TestErrorResponseContentReset:
+    @pytest.mark.parametrize('closeable', [True, False])
+    def test_stale_entity_metadata_is_discarded(self, asgi, util, closeable):
+        if asgi:
+            stream = (
+                _AsyncCloseableStream() if closeable else _async_non_closeable_stream()
+            )
+            resource = _AsyncStaleResponseResource(stream)
+            middleware = _AsyncErroringMiddleware()
+        else:
+            stream = _CloseableStream() if closeable else _NonCloseableStream()
+            resource = _StaleResponseResource(stream)
+            middleware = _ErroringMiddleware()
+
+        app = util.create_app(asgi)
+        app.add_route('/', resource)
+        app.add_middleware(middleware)
+
+        result = testing.TestClient(app).simulate_get()
+
+        assert result.status == falcon.HTTP_404
+        assert result.json == {'title': '404 Not Found'}
+
+        for name in (
+            'cache-control',
+            'content-disposition',
+            'content-encoding',
+            'etag',
+            'x-stale',
+        ):
+            assert name not in result.headers
+
+        assert result.headers['access-control-allow-origin'] == '*'
+        assert result.headers['content-type'] == falcon.MEDIA_JSON
+        assert result.headers['set-cookie'] == 'session=secret; HttpOnly'
+        assert result.headers['vary'] == 'Accept'
+        assert result.headers['www-authenticate'] == 'Basic realm="test"'
+
+        if closeable:
+            assert stream.closed
+
+    def test_stale_sse_is_discarded(self, util):
+        class Resource:
+            def on_get(self, req, resp):
+                async def emitter():
+                    yield falcon.asgi.SSEvent(data='stale')
+
+                _set_stale_headers(resp)
+                resp.sse = emitter()
+
+        app = util.create_app(asgi=True)
+        app.add_route('/', Resource())
+        app.add_middleware(_AsyncErroringMiddleware())
+
+        result = testing.TestClient(app).simulate_get()
+
+        assert result.status == falcon.HTTP_404
+        assert result.json == {'title': '404 Not Found'}
+        assert result.headers['content-type'] == falcon.MEDIA_JSON
+        assert result.headers['vary'] == 'Accept'
+
+
 class CustomErrorResource:
     def on_get(self, req, res):
         res.data = b'foo'

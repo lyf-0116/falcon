@@ -177,6 +177,11 @@ class Response(response.Response):
         #   the self.content_length property.
         self._headers['content-length'] = str(content_length)
 
+    def _reset(self) -> object | None:
+        stream = super()._reset()
+        self._sse = None
+        return stream
+
     async def render_body(self) -> bytes | None:  # type: ignore[override]
         """Get the raw bytestring content for the response body.
 

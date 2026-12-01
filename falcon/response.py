@@ -62,6 +62,9 @@ if TYPE_CHECKING:
 _RESERVED_CROSSORIGIN_VALUES = frozenset({'anonymous', 'use-credentials'})
 _RESERVED_SAMESITE_VALUES = frozenset({'lax', 'strict', 'none'})
 
+_ERROR_RESPONSE_HEADERS_TO_KEEP = frozenset({'set-cookie', 'www-authenticate'})
+_ERROR_RESPONSE_HEADER_PREFIX = 'access-control-'
+
 
 class Response:
     """Represents an HTTP response to a client request.
@@ -1367,6 +1370,21 @@ class Response:
         #   nanosecond slower. Last tested on Python versions 3.5-3.7.
         if media_type is not None and 'content-type' not in self._headers:
             self._headers['content-type'] = media_type
+
+    def _reset(self) -> object | None:
+        """Reset response content and return the previous stream, if any."""
+        self.text = self.data = self.media = None
+
+        headers = self._headers
+        for name in tuple(headers):
+            if name not in _ERROR_RESPONSE_HEADERS_TO_KEEP and not name.startswith(
+                _ERROR_RESPONSE_HEADER_PREFIX
+            ):
+                del headers[name]
+
+        stream = self.stream
+        self.stream = None
+        return stream
 
     def _wsgi_headers(self, media_type: str | None = None) -> list[tuple[str, str]]:
         """Convert headers into the format expected by WSGI servers.
